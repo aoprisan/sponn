@@ -12,14 +12,14 @@ It's pure (`caps: []`): no clock, no FFI and no unsafe code.
 ## Use it
 
 ```sh
-blood pkg add github:aoprisan/spoon@v0.1.0 --name sponn
+blood pkg add github:aoprisan/spoon@v0.1.1 --name sponn
 ```
 
 `--name` is needed because the repository is called `spoon`. The command adds this to
 `package.blood`:
 
 ```blood
-deps: [Dep { name: "sponn", source: .Git { url: "https://github.com/aoprisan/spoon.git", tag: "v0.1.0" } }]
+deps: [Dep { name: "sponn", source: .Git { url: "https://github.com/aoprisan/spoon.git", tag: "v0.1.1" } }]
 ```
 
 sponn never reads the clock, so you pass `now` in:
@@ -54,3 +54,7 @@ Not included: parsing, formatting, dates, time zones, or an infinite duration (u
 ## Develop
 
 `just ci` runs `blood check`, `blood lint` and `blood test`. `package.blood` pins the compiler.
+
+## Licence
+
+MIT, see [LICENSE](LICENSE).
