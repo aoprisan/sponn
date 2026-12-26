@@ -1,0 +1,226 @@
+namespace sponn
+
+// Raw values come from the private section of sponn.blood, never from `.ns` here.
+
+test "constructors give exact nanoseconds" {
+    assert to_nanos(micros(1)?) == 1_000
+    assert to_nanos(millis(1)?) == 1_000_000
+    assert to_nanos(seconds(1)?) == 1_000_000_000
+    assert to_nanos(minutes(1)?) == 60_000_000_000
+    assert to_nanos(hours(1)?) == 3_600_000_000_000
+    assert to_nanos(days(1)?) == 86_400_000_000_000
+    assert to_nanos(micros(-7)?) == -7_000
+    assert to_nanos(millis(-7)?) == -7_000_000
+    assert to_nanos(seconds(-7)?) == -7_000_000_000
+    assert to_nanos(minutes(-7)?) == -420_000_000_000
+    assert to_nanos(hours(-7)?) == -25_200_000_000_000
+    assert to_nanos(days(-7)?) == -604_800_000_000_000
+    assert is_zero(micros(0)?) && is_zero(millis(0)?) && is_zero(seconds(0)?)
+    assert is_zero(minutes(0)?) && is_zero(hours(0)?) && is_zero(days(0)?)
+}
+
+test "millis and seconds agree with std" {
+    assert millis(1_500)? == std.time.millis(1_500)
+    assert seconds(-15)? == std.time.seconds(-15)
+}
+
+test "constructors overflow at i64 MIN and MAX" {
+    assert (try micros(std.i64.MAX)) == .Err(std.Overflow {})
+    assert (try micros(std.i64.MIN)) == .Err(std.Overflow {})
+    assert (try millis(std.i64.MAX)) == .Err(std.Overflow {})
+    assert (try millis(std.i64.MIN)) == .Err(std.Overflow {})
+    assert (try seconds(std.i64.MAX)) == .Err(std.Overflow {})
+    assert (try seconds(std.i64.MIN)) == .Err(std.Overflow {})
+    assert (try minutes(std.i64.MAX)) == .Err(std.Overflow {})
+    assert (try minutes(std.i64.MIN)) == .Err(std.Overflow {})
+    assert (try hours(std.i64.MAX)) == .Err(std.Overflow {})
+    assert (try hours(std.i64.MIN)) == .Err(std.Overflow {})
+    assert (try days(std.i64.MAX)) == .Err(std.Overflow {})
+    assert (try days(std.i64.MIN)) == .Err(std.Overflow {})
+}
+
+test "constructors overflow just past their largest and smallest counts" {
+    assert to_nanos(micros(9_223_372_036_854_775)?) == 9_223_372_036_854_775_000
+    assert (try micros(9_223_372_036_854_776)) == .Err(std.Overflow {})
+    assert to_nanos(micros(-9_223_372_036_854_775)?) == -9_223_372_036_854_775_000
+    assert (try micros(-9_223_372_036_854_776)) == .Err(std.Overflow {})
+    assert to_nanos(millis(9_223_372_036_854)?) == 9_223_372_036_854_000_000
+    assert (try millis(9_223_372_036_855)) == .Err(std.Overflow {})
+    assert to_nanos(millis(-9_223_372_036_854)?) == -9_223_372_036_854_000_000
+    assert (try millis(-9_223_372_036_855)) == .Err(std.Overflow {})
+    assert to_nanos(seconds(9_223_372_036)?) == 9_223_372_036_000_000_000
+    assert (try seconds(9_223_372_037)) == .Err(std.Overflow {})
+    assert to_nanos(seconds(-9_223_372_036)?) == -9_223_372_036_000_000_000
+    assert (try seconds(-9_223_372_037)) == .Err(std.Overflow {})
+    assert to_nanos(minutes(153_722_867)?) == 9_223_372_020_000_000_000
+    assert (try minutes(153_722_868)) == .Err(std.Overflow {})
+    assert to_nanos(minutes(-153_722_867)?) == -9_223_372_020_000_000_000
+    assert (try minutes(-153_722_868)) == .Err(std.Overflow {})
+    assert to_nanos(hours(2_562_047)?) == 9_223_369_200_000_000_000
+    assert (try hours(2_562_048)) == .Err(std.Overflow {})
+    assert to_nanos(hours(-2_562_047)?) == -9_223_369_200_000_000_000
+    assert (try hours(-2_562_048)) == .Err(std.Overflow {})
+    assert to_nanos(days(106_751)?) == 9_223_286_400_000_000_000
+    assert (try days(106_752)) == .Err(std.Overflow {})
+    assert to_nanos(days(-106_751)?) == -9_223_286_400_000_000_000
+    assert (try days(-106_752)) == .Err(std.Overflow {})
+}
+
+test "plus, minus and times" {
+    let a = seconds(5)?
+    let b = millis(1_500)?
+    assert to_nanos(plus(a, b)?) == 6_500_000_000
+    assert to_nanos(minus(a, b)?) == 3_500_000_000
+    assert to_nanos(minus(b, a)?) == -3_500_000_000
+    assert to_nanos(times(b, 3)?) == 4_500_000_000
+    assert to_nanos(times(b, -3)?) == -4_500_000_000
+    assert is_zero(times(b, 0)?)
+}
+
+test "plus, minus and times overflow at i64 MIN and MAX" {
+    let max = duration_from_ns(std.i64.MAX)
+    let min = duration_from_ns(std.i64.MIN)
+    let zero = duration_from_ns(0)
+    let one = duration_from_ns(1)
+    let neg = duration_from_ns(-1)
+
+    assert plus(max, zero)? == max && plus(min, zero)? == min
+    assert to_nanos(plus(max, min)?) == -1
+    assert (try plus(max, one)) == .Err(std.Overflow {})
+    assert (try plus(min, neg)) == .Err(std.Overflow {})
+
+    assert minus(max, zero)? == max && minus(min, zero)? == min
+    assert is_zero(minus(min, min)?)
+    assert (try minus(min, one)) == .Err(std.Overflow {})
+    assert (try minus(max, neg)) == .Err(std.Overflow {})
+    assert (try minus(zero, min)) == .Err(std.Overflow {})
+
+    assert times(max, 1)? == max && times(min, 1)? == min
+    assert to_nanos(times(max, -1)?) == -std.i64.MAX
+    assert (try times(max, 2)) == .Err(std.Overflow {})
+    assert (try times(min, 2)) == .Err(std.Overflow {})
+    assert (try times(min, -1)) == .Err(std.Overflow {})
+    assert (try times(neg, std.i64.MIN)) == .Err(std.Overflow {})
+}
+
+test "to_micros, to_millis and to_seconds round toward zero" {
+    assert to_micros(duration_from_ns(1_999)) == 1
+    assert to_micros(duration_from_ns(1_000)) == 1
+    assert to_micros(duration_from_ns(999)) == 0
+    assert to_micros(duration_from_ns(0)) == 0
+    assert to_micros(duration_from_ns(-999)) == 0
+    assert to_micros(duration_from_ns(-1_000)) == -1
+    assert to_micros(duration_from_ns(-1_999)) == -1
+
+    assert to_millis(duration_from_ns(1_999_999)) == 1
+    assert to_millis(duration_from_ns(1_000_000)) == 1
+    assert to_millis(duration_from_ns(999_999)) == 0
+    assert to_millis(duration_from_ns(0)) == 0
+    assert to_millis(duration_from_ns(-999_999)) == 0
+    assert to_millis(duration_from_ns(-1_000_000)) == -1
+    assert to_millis(duration_from_ns(-1_999_999)) == -1
+
+    assert to_seconds(duration_from_ns(1_999_999_999)) == 1
+    assert to_seconds(duration_from_ns(1_000_000_000)) == 1
+    assert to_seconds(duration_from_ns(999_999_999)) == 0
+    assert to_seconds(duration_from_ns(0)) == 0
+    assert to_seconds(duration_from_ns(-999_999_999)) == 0
+    assert to_seconds(duration_from_ns(-1_000_000_000)) == -1
+    assert to_seconds(duration_from_ns(-1_999_999_999)) == -1
+}
+
+test "to_millis_ceil rounds up" {
+    assert to_millis_ceil(duration_from_ns(1_000_001)) == 2
+    assert to_millis_ceil(duration_from_ns(1_000_000)) == 1
+    assert to_millis_ceil(duration_from_ns(1)) == 1
+    assert to_millis_ceil(duration_from_ns(0)) == 0
+    assert to_millis_ceil(duration_from_ns(-1)) == 0
+    assert to_millis_ceil(duration_from_ns(-1_000_000)) == -1
+    assert to_millis_ceil(duration_from_ns(-1_999_999)) == -1
+}
+
+test "getters handle i64 MIN and MAX" {
+    let max = duration_from_ns(std.i64.MAX)
+    let min = duration_from_ns(std.i64.MIN)
+    assert to_nanos(max) == std.i64.MAX && to_nanos(min) == std.i64.MIN
+    assert to_micros(max) == 9_223_372_036_854_775 && to_micros(min) == -9_223_372_036_854_775
+    assert to_millis(max) == 9_223_372_036_854 && to_millis(min) == -9_223_372_036_854
+    assert to_millis_ceil(max) == 9_223_372_036_855 && to_millis_ceil(min) == -9_223_372_036_854
+    assert to_seconds(max) == 9_223_372_036 && to_seconds(min) == -9_223_372_036
+}
+
+test "is_zero and is_negative" {
+    let zero = duration_from_ns(0)
+    let one = duration_from_ns(1)
+    let neg = duration_from_ns(-1)
+    assert is_zero(zero) && !is_zero(one) && !is_zero(neg)
+    assert is_negative(neg) && !is_negative(zero) && !is_negative(one)
+}
+
+test "deadline just before, at and after expiry" {
+    let deadline = Deadline.after(instant_from_ns(100), duration_from_ns(50))?
+    assert deadline.at == instant_from_ns(150)
+
+    assert !deadline.is_expired(instant_from_ns(149))
+    assert to_nanos(deadline.remaining(instant_from_ns(149))) == 1
+
+    assert deadline.is_expired(instant_from_ns(150))
+    assert is_zero(deadline.remaining(instant_from_ns(150)))
+
+    assert deadline.is_expired(instant_from_ns(151))
+    assert is_zero(deadline.remaining(instant_from_ns(151)))
+}
+
+test "a zero or negative duration gives an expired deadline" {
+    let now = instant_from_ns(100)
+    assert Deadline.after(now, duration_from_ns(0))?.is_expired(now)
+    let past = Deadline.after(now, duration_from_ns(-100))?
+    assert past.at == instant_from_ns(0)
+    assert past.is_expired(now) && is_zero(past.remaining(now))
+}
+
+test "deadline overflows outside the Instant range" {
+    assert (try Deadline.after(instant_from_ns(std.u64.MAX - 1), duration_from_ns(1))).is_ok()
+    assert (try Deadline.after(instant_from_ns(std.u64.MAX), duration_from_ns(1))) == .Err(std.Overflow {})
+    assert (try Deadline.after(instant_from_ns(std.u64.MAX), duration_from_ns(std.i64.MAX))) == .Err(std.Overflow {})
+    assert (try Deadline.after(instant_from_ns(0), duration_from_ns(std.i64.MAX))).is_ok()
+    assert (try Deadline.after(instant_from_ns(0), duration_from_ns(-1))) == .Err(std.Overflow {})
+    assert (try Deadline.after(instant_from_ns(0), duration_from_ns(std.i64.MIN))) == .Err(std.Overflow {})
+    assert (try Deadline.after(instant_from_ns(9_223_372_036_854_775_808), duration_from_ns(std.i64.MIN))).is_ok()
+}
+
+test "remaining is capped at the largest duration" {
+    let far = Deadline { at: instant_from_ns(std.u64.MAX) }
+    assert to_nanos(far.remaining(instant_from_ns(0))) == std.i64.MAX
+}
+
+priv fn clock_now() -> std.time.Instant needs { std.sys.Clock } {
+    instant_from_ns(std.sys.Clock.now())
+}
+
+// A client that waits up to 15 s for a reply, and polls with what is left.
+test "protocol times out 15 s after the request" {
+    provide { std.sys.Clock.Test } {
+        std.sys.Clock.Test.advance(seconds(100)?)
+        let deadline = Deadline.after(clock_now(), seconds(15)?)?
+        assert to_millis_ceil(deadline.remaining(clock_now())) == 15_000
+
+        std.sys.Clock.Test.advance(seconds(10)?)
+        assert !deadline.is_expired(clock_now())
+        assert to_seconds(deadline.remaining(clock_now())) == 5
+
+        // 1 us left: rounding down would poll with 0 and spin.
+        std.sys.Clock.Test.advance(minus(seconds(5)?, micros(1)?)?)
+        assert !deadline.is_expired(clock_now())
+        assert to_millis(deadline.remaining(clock_now())) == 0
+        assert to_millis_ceil(deadline.remaining(clock_now())) == 1
+
+        std.sys.Clock.Test.advance(micros(1)?)
+        assert deadline.is_expired(clock_now())
+        assert is_zero(deadline.remaining(clock_now()))
+
+        std.sys.Clock.Test.advance(seconds(1)?)
+        assert deadline.is_expired(clock_now())
+        assert is_zero(deadline.remaining(clock_now()))
+    }
+}

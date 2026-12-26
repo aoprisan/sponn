@@ -1,0 +1,126 @@
+/// sponn: helpers over `std.time.Duration` that `std.time` doesn't have yet.
+///
+/// Overflow never wraps or traps: it fails with `std.Overflow`. That is why `millis` and
+/// `seconds` are here too, since std's own trap on overflow.
+namespace sponn
+
+// ---- Raw nanoseconds -------------------------------------------------------------------
+// The only code in this package, tests included, that may read `.ns` or build a `Duration`
+// or `Instant` from it. std plans to make that field private: when it does, fix this section.
+
+priv fn duration_ns(d: std.time.Duration) -> i64 { d.ns }
+
+priv fn duration_from_ns(ns: i64) -> std.time.Duration { std.time.Duration { ns } }
+
+priv fn instant_ns(t: std.time.Instant) -> u64 { t.ns }
+
+priv fn instant_from_ns(ns: u64) -> std.time.Instant { std.time.Instant { ns } }
+
+// ---- End of raw nanoseconds ------------------------------------------------------------
+
+priv const NS_PER_MICRO: i64 = 1_000
+priv const NS_PER_MILLI: i64 = 1_000_000
+priv const NS_PER_SECOND: i64 = 1_000_000_000
+priv const NS_PER_MINUTE: i64 = 60_000_000_000
+priv const NS_PER_HOUR: i64 = 3_600_000_000_000
+priv const NS_PER_DAY: i64 = 86_400_000_000_000
+
+/// `n` microseconds.
+pub fn micros(n: i64) -> std.time.Duration fails { std.Overflow } {
+    duration_from_ns(n.checked_mul(NS_PER_MICRO)?)
+}
+
+/// `n` milliseconds. Unlike `std.time.millis`, it fails on overflow instead of trapping.
+pub fn millis(n: i64) -> std.time.Duration fails { std.Overflow } {
+    duration_from_ns(n.checked_mul(NS_PER_MILLI)?)
+}
+
+/// `n` seconds. Unlike `std.time.seconds`, it fails on overflow instead of trapping.
+pub fn seconds(n: i64) -> std.time.Duration fails { std.Overflow } {
+    duration_from_ns(n.checked_mul(NS_PER_SECOND)?)
+}
+
+/// `n` minutes.
+pub fn minutes(n: i64) -> std.time.Duration fails { std.Overflow } {
+    duration_from_ns(n.checked_mul(NS_PER_MINUTE)?)
+}
+
+/// `n` hours.
+pub fn hours(n: i64) -> std.time.Duration fails { std.Overflow } {
+    duration_from_ns(n.checked_mul(NS_PER_HOUR)?)
+}
+
+/// `n` days of exactly 24 hours. For calendar days use `std.time.add_days`.
+pub fn days(n: i64) -> std.time.Duration fails { std.Overflow } {
+    duration_from_ns(n.checked_mul(NS_PER_DAY)?)
+}
+
+/// `a + b`.
+pub fn plus(a: std.time.Duration, b: std.time.Duration) -> std.time.Duration fails { std.Overflow } {
+    duration_from_ns(duration_ns(a).checked_add(duration_ns(b))?)
+}
+
+/// `a - b`.
+pub fn minus(a: std.time.Duration, b: std.time.Duration) -> std.time.Duration fails { std.Overflow } {
+    duration_from_ns(duration_ns(a).checked_sub(duration_ns(b))?)
+}
+
+/// `d * n`.
+pub fn times(d: std.time.Duration, n: i64) -> std.time.Duration fails { std.Overflow } {
+    duration_from_ns(duration_ns(d).checked_mul(n)?)
+}
+
+/// `d` in nanoseconds, exactly.
+pub fn to_nanos(d: std.time.Duration) -> i64 { duration_ns(d) }
+
+/// `d` in whole microseconds, rounded toward zero: 1.9 us gives `1` and -1.9 us gives `-1`.
+pub fn to_micros(d: std.time.Duration) -> i64 { duration_ns(d) / NS_PER_MICRO }
+
+/// `d` in whole milliseconds, rounded toward zero: 1.9 ms gives `1` and -1.9 ms gives `-1`.
+pub fn to_millis(d: std.time.Duration) -> i64 { duration_ns(d) / NS_PER_MILLI }
+
+/// `d` in whole milliseconds, rounded up (toward positive infinity): 1.1 ms gives `2` and
+/// -1.9 ms gives `-1`. Use it for a timeout, so that a wait never ends early or spins at `0`.
+pub fn to_millis_ceil(d: std.time.Duration) -> i64 {
+    let ns = duration_ns(d)
+    let whole = ns / NS_PER_MILLI
+    if ns % NS_PER_MILLI > 0 { whole + 1 } else { whole }
+}
+
+/// `d` in whole seconds, rounded toward zero: 1.9 s gives `1` and -1.9 s gives `-1`.
+pub fn to_seconds(d: std.time.Duration) -> i64 { duration_ns(d) / NS_PER_SECOND }
+
+/// Whether `d` is exactly zero.
+pub fn is_zero(d: std.time.Duration) -> bool { duration_ns(d) == 0 }
+
+/// Whether `d` is less than zero.
+pub fn is_negative(d: std.time.Duration) -> bool { duration_ns(d) < 0 }
+
+/// A point on the monotonic clock by which something must finish. It never reads a clock:
+/// the caller passes `now`.
+@derive(std.Eq, std.Show, Copy)
+pub struct Deadline {
+    pub at: std.time.Instant,
+}
+
+/// The deadline `d` after `now`. A negative `d` gives one that has already expired. Fails
+/// `std.Overflow` if it falls outside what an `Instant` can hold.
+pub fn Deadline.after(now: std.time.Instant, d: std.time.Duration) -> Deadline fails { std.Overflow } {
+    let ns = duration_ns(d)
+    let at = if ns >= 0 {
+        instant_ns(now).checked_add(ns.to_u64())?
+    } else {
+        instant_ns(now).checked_sub(ns.unsigned_abs())?
+    }
+    Deadline { at: instant_from_ns(at) }
+}
+
+/// The time left at `now`: zero once expired, and at most `std.i64.MAX` nanoseconds.
+pub fn Deadline.remaining(deadline: Deadline, now: std.time.Instant) -> std.time.Duration {
+    if deadline.is_expired(now) { duration_from_ns(0) } else { std.time.since(now, deadline.at) }
+}
+
+/// Whether `now` is at or past the deadline.
+pub fn Deadline.is_expired(deadline: Deadline, now: std.time.Instant) -> bool {
+    now >= deadline.at
+}
