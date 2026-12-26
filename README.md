@@ -12,14 +12,13 @@ It's pure (`caps: []`): no clock, no FFI and no unsafe code.
 ## Use it
 
 ```sh
-blood pkg add github:aoprisan/spoon@v0.1.0 --name sponn
+blood pkg add github:aoprisan/sponn@v0.1.0
 ```
 
-`--name` is needed because the repository is called `spoon`. The command adds this to
-`package.blood`:
+This adds the dependency to `package.blood`:
 
 ```blood
-deps: [Dep { name: "sponn", source: .Git { url: "https://github.com/aoprisan/spoon.git", tag: "v0.1.0" } }]
+deps: [Dep { name: "sponn", source: .Git { url: "https://github.com/aoprisan/sponn.git", tag: "v0.1.0" } }]
 ```
 
 sponn never reads the clock, so you pass `now` in:
