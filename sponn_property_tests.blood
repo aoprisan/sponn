@@ -1,0 +1,132 @@
+namespace sponn
+
+// These compare sponn with exact arithmetic on random input. Blood has no `i128`, so the exact
+// result is a sign and a 128-bit magnitude, computed without the checked functions sponn uses.
+
+@derive(Copy)
+priv struct Exact {
+    neg: bool,
+    size: std.u64.Wide,
+}
+
+priv fn exact_product(a: i64, b: i64) -> Exact {
+    Exact { neg: (a < 0) != (b < 0), size: a.unsigned_abs().mul_wide(b.unsigned_abs()) }
+}
+
+/// `a + b`, each given as a sign and a magnitude.
+priv fn exact_sum(a_neg: bool, a: u64, b_neg: bool, b: u64) -> Exact {
+    if a_neg == b_neg {
+        let (lo, carry) = a.carrying_add(b, false)
+        Exact { neg: a_neg, size: std.u64.Wide { hi: if carry { 1 } else { 0 }, lo } }
+    } else if a >= b {
+        Exact { neg: a_neg, size: std.u64.Wide { hi: 0, lo: a - b } }
+    } else {
+        Exact { neg: b_neg, size: std.u64.Wide { hi: 0, lo: b - a } }
+    }
+}
+
+/// `want` as an `i64`, or `None` if it doesn't fit.
+priv fn exact_i64(want: Exact) -> Option<i64> {
+    let max = std.i64.MAX.to_u64()
+    if want.size.hi > 0 { return .None }
+    if want.size.lo <= max {
+        let n = want.size.lo.to_i64()
+        return .Some(if want.neg { -n } else { n })
+    }
+    if want.neg && want.size.lo == max + 1 { .Some(std.i64.MIN) } else { .None }
+}
+
+/// Any `i64`, often one near zero or near a limit.
+priv fn draw_i64(mut t: std.Tape) -> i64 {
+    match t.pick(4) {
+        0 => t.int_span(-1_000, 1_000)
+        1 => std.i64.MAX - t.int_span(0, 1_000)
+        2 => std.i64.MIN + t.int_span(0, 1_000)
+        _ => t.int_span(std.i64.MIN, std.i64.MAX)
+    }
+}
+
+/// Any `u64`, often one near a limit.
+priv fn draw_u64(mut t: std.Tape) -> u64 {
+    match t.pick(3) {
+        0 => t.uint_span(0, 1_000)
+        1 => std.u64.MAX - t.uint_span(0, 1_000)
+        _ => t.uint_span(0, std.u64.MAX)
+    }
+}
+
+/// The result in nanoseconds, or `None` for `Overflow`.
+priv fn nanos_of(got: std.Result<std.time.Duration, std.Overflow>) -> Option<i64> {
+    match got {
+        .Ok(d) => .Some(to_nanos(d))
+        .Err(_) => .None
+    }
+}
+
+@tag("property")
+test "constructors match exact arithmetic" (seed: u64, mut t: std.Tape) {
+    // Counts for each unit reach just past the largest that fits.
+    let unit = [1_000i64, 1_000_000, 1_000_000_000, 60_000_000_000, 3_600_000_000_000, 86_400_000_000_000][t.pick(6)]
+    let limit = std.i64.MAX / unit
+    let n = if t.bool() { t.int_span(-limit - 3, limit + 3) } else { draw_i64(mut t) }
+    assert nanos_of(try micros(n)) == exact_i64(exact_product(n, 1_000))
+    assert nanos_of(try millis(n)) == exact_i64(exact_product(n, 1_000_000))
+    assert nanos_of(try seconds(n)) == exact_i64(exact_product(n, 1_000_000_000))
+    assert nanos_of(try minutes(n)) == exact_i64(exact_product(n, 60_000_000_000))
+    assert nanos_of(try hours(n)) == exact_i64(exact_product(n, 3_600_000_000_000))
+    assert nanos_of(try days(n)) == exact_i64(exact_product(n, 86_400_000_000_000))
+}
+
+@tag("property")
+test "plus, minus and times match exact arithmetic" (seed: u64, mut t: std.Tape) {
+    let a = draw_i64(mut t)
+    let b = draw_i64(mut t)
+    let da = duration_from_ns(a)
+    let db = duration_from_ns(b)
+    let sum = exact_sum(a < 0, a.unsigned_abs(), b < 0, b.unsigned_abs())
+    let difference = exact_sum(a < 0, a.unsigned_abs(), b >= 0, b.unsigned_abs())
+    assert nanos_of(try plus(da, db)) == exact_i64(sum)
+    assert nanos_of(try minus(da, db)) == exact_i64(difference)
+    assert nanos_of(try times(da, b)) == exact_i64(exact_product(a, b))
+}
+
+@tag("property")
+test "getters are within one unit of the exact value" (seed: u64, mut t: std.Tape) {
+    let ns = draw_i64(mut t)
+    let d = duration_from_ns(ns)
+    for (whole, unit) in [(to_micros(d), 1_000i64), (to_millis(d), 1_000_000), (to_seconds(d), 1_000_000_000)] {
+        // Toward zero: what is left over never has the opposite sign.
+        let rest = ns - whole * unit
+        assert if ns >= 0 { rest >= 0 && rest < unit } else { rest <= 0 && rest > -unit }
+    }
+    // Up: at or above the exact value. Above zero it is checked from one unit below, since the
+    // rounded value itself may not fit in nanoseconds.
+    let up = to_millis_ceil(d)
+    let over = if ns > 0 { 1_000_000 - (ns - (up - 1) * 1_000_000) } else { up * 1_000_000 - ns }
+    assert over >= 0 && over < 1_000_000
+}
+
+@tag("property")
+test "deadlines match exact arithmetic" (seed: u64, mut t: std.Tape) {
+    let start = draw_u64(mut t)
+    let ns = draw_i64(mut t)
+    let want = exact_sum(false, start, ns < 0, ns.unsigned_abs())
+    // Half the time within 2 ns of the deadline.
+    let now = if t.bool() {
+        want.size.lo.wrapping_add(t.pick(5)).wrapping_sub(2)
+    } else {
+        draw_u64(mut t)
+    }
+    let fits = want.size.hi == 0 && (!want.neg || want.size.lo == 0)
+    match try Deadline.after(instant_from_ns(start), duration_from_ns(ns)) {
+        .Err(_) => { assert !fits }
+        .Ok(deadline) => {
+            assert fits && instant_ns(deadline.at) == want.size.lo
+            let left = exact_sum(false, want.size.lo, true, now)
+            let expired = left.neg || left.size.lo == 0
+            let remaining = to_nanos(deadline.remaining(instant_from_ns(now)))
+            assert deadline.is_expired(instant_from_ns(now)) == expired
+            assert remaining == if expired { 0 } else { exact_i64(left) ?? std.i64.MAX }
+        }
+    }
+}

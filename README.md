@@ -30,6 +30,12 @@ let deadline = sponn.Deadline.after(now, sponn.seconds(15)?)?
 let timeout_ms = sponn.to_millis_ceil(deadline.remaining(now))
 ```
 
+## Status
+
+The API is complete for what sponn sets out to do. Blood itself is
+[early pre-alpha](https://github.com/anomalyco/blood#readme), with no backward compatibility
+before 1.0, so sponn is only tested with the compiler version in `package.blood`.
+
 ## API
 
 | Call | Result |
@@ -52,7 +58,9 @@ Not included: parsing, formatting, dates, time zones, or an infinite duration (u
 
 ## Develop
 
-`just ci` runs `blood check`, `blood lint` and `blood test`. `package.blood` pins the compiler.
+`just ci` runs `blood check`, `blood lint` and `blood test`, and GitHub Actions runs it on every
+push. `package.blood` pins the compiler. The tests cover each limit by hand, and property tests
+compare every operation with exact 128-bit arithmetic on random input.
 
 ## Licence
 
